@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kyzylorda SmartEco Parking Ecosystem</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* Переменные дизайн-системы (Неоновый Киберпанк vs Солнечный Эко-минимализм) */
+        :root[data-theme="dark"] {
+            --bg-color: #060613;
+            --panel-bg: rgba(13, 13, 33, 0.85);
+            --text-color: #f5f5fa;
+            --accent-purple: #9d4edd;
+            --accent-blue: #00f0ff;
+            --accent-green: #39ff14;
+            --card-border: rgba(157, 78, 221, 0.25);
+            --inner-bg: rgba(255, 255, 255, 0.03);
+            --map-filter: invert(1) hue-rotate(190deg) brightness(0.85) contrast(1.1);
+        }
+
+        :root[data-theme="light"] {
+            --bg-color: #f7f9fc;
+            --panel-bg: rgba(255, 255, 255, 0.92);
+            --text-color: #1e1e2f;
+            --accent-purple: #ff7b00; /* Глубокий оранжевый */
+            --accent-blue: #ffb703; /* Яркий желтый */
+            --accent-green: #2ec4b6; /* Бирюзово-зеленый */
+            --card-border: rgba(255, 123, 0, 0.2);
+            --inner-bg: rgba(0, 0, 0, 0.02);
+            --map-filter: none;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Cabinet Grotesk', 'Segoe UI', sans-serif;
+            transition: background 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+        }
+
+        .app-container {
+            display: grid;
+            grid-template-columns: 85px 1fr;
+            height: 100vh;
+            position: relative;
+        }
+
+        /* Навигационная панель будущего */
+        .sidebar-nav {
+            background: var(--panel-bg);
+            border-right: 1px solid var(--card-border);
+            backdrop-filter: blur(20px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 25px 0;
+            justify-content: space-between;
+            z-index: 1000;
+        }
+
+        .logo-box {
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 1.4rem;
+            box-shadow: 0 0 15px var(--accent-purple);
+        }
+
+        .nav-menu {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            list-style: none;
+        }
+
+        .nav-item {
+            width: 54px;
+            height: 54px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-color);
+            cursor: pointer;
+            position: relative;
+            font-size: 1.25rem;
+            background: var(--inner-bg);
+            border: 1px solid transparent;
+        }
+
+        .nav-item:hover, .nav-item.active {
+            background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+            color: white;
+            border-color: var(--accent-blue);
+            box-shadow: 0 6px 20px rgba(0, 240, 255, 0.3);
+        }
+
+        .nav-item .tooltip {
+            position: absolute;
+            left: 75px;
+            background: var(--panel-bg);
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: 0.2s ease;
+            border: 1px solid var(--card-border);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        .nav-item:hover .tooltip {
+            opacity: 1;
+            left: 85px;
+        }
+
+        /* Карта */
+        .map-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            filter: var(--map-filter);
+        }
+
+        /* Верхние плавающие контроллеры */
+        .top-bar {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            display: flex;
+            gap: 12px;
+        }
+
+        .glass-ui {
+            background: var(--panel-bg);
+            border: 1px solid var(--card-border);
+            backdrop-filter: blur(15px);
+            color: var(--text-color);
+            padding: 12px 20px;
+            border-radius: 16px;
+            cursor: pointer;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+        }
+
+        .glass-ui:hover {
+            border-color: var(--accent-blue);
+            transform: translateY(-2px);
+        }
+
+        select.glass-ui {
+            appearance: none;
+            outline: none;
+            padding-right: 35px;
+        }
+
+        /* Масштабные Боковые Панели (Увеличенная ширина для удобства контента) */
+        .side-panel {
+            position: absolute;
+            top: 20px;
+            left: 105px;
+            bottom: 20px;
+            width: 410px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(25px);
+            border: 1px solid var(--card-border);
+            border-radius: 28px;
+            z-index: 999;
+            transform: translateX(-550px);
+            transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+            padding: 30px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+        }
+
+        .side-panel.active {
+            transform: translateX(0);
+        }
+
+        .panel-close {
+            position: absolute;
+            top: 25px;
+            right: 25px;
+            cursor: pointer;
+            opacity: 0.5;
+            font-size: 1.2rem;
+        }
+        .panel-close:hover { opacity: 1; }
+
+        .panel-title {
+            font-size: 1.6rem;
+            margin-bottom: 25px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            background: linear-gradient(90deg, var(--text-color), var(--accent-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* Скроллбары */
+        .custom-scroll {
+            overflow-y: auto;
+            flex: 1;
+            padding-right: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: var(--card-border);
+            border-radius: 10px;
+        }
+
+        /* Блок профиля */
+        .profile-hero {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            background: var(--inner-bg);
+            padding: 20px;
+            border-radius: 20px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255,255,255,0.02);
+        }
+        .avatar-wrap {
+            position: relative;
+            width: 75px;
+            height: 75px;
+        }
+        .avatar-img {
+            width: 100%;
+            height: 100%;
+            border-radius: 22px;
+            object-fit: cover;
+            border: 2px solid var(--accent-blue);
+        }
+        .avatar-edit {
+            position: absolute;
+            bottom: -5px;
+            right: -5px;
+            background: var(--accent-purple);
+            border: none;
+            width: 25px;
+            height: 25px;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 0.7rem;
+        }
+
+        /* Элементы Списков / Карточек */
+        .card-item {
+            background: var(--inner-bg);
+            border: 1px solid rgba(255,255,255,0.03);
+            border-radius: 16px;
+            padding: 15px;
+            margin-bottom: 12px;
+        }
+
+        /* Интерактивные челленджи */
+        .challenge-box {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .challenge-reward {
+            color: var(--accent-green);
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        /* Форма краудсорсинга парковок */
+        .input-field {
+            width: 100%;
+            background: rgba(0,0,0,0.2);
+            border: 1px solid var(--card-border);
+            padding: 12px 16px;
+            border-radius: 12px;
+            color: white;
+            margin-bottom: 12px;
+            outline: none;
+        }
+        .input-field:focus { border-color: var(--accent-blue); }
+
+        .submit-btn {
+            background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+            color: white;
+            border: none;
+            padding: 14px;
+            border-radius: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+        }
+
+        /* Чат ИИ */
+        .chat-container {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+        .msg-list {
+            flex: 1;
+            overflow-y: auto;
+            margin-bottom: 15px;
+        }
+        .bubble {
+            padding: 12px 16px;
+            border-radius: 18px;
+            margin-bottom: 10px;
+            max-width: 85%;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+        .bubble.ai {
+            background: rgba(157, 78, 221, 0.12);
+            border-bottom-left-radius: 4px;
+            border: 1px solid rgba(157, 78, 221, 0.2);
+            align-self: flex-start;
+        }
+        .bubble.user {
+            background: var(--accent-blue);
+            color: #000;
+            font-weight: 600;
+            border-bottom-right-radius: 4px;
+            margin-left: auto;
+        }
+
+        /* Дизайн Попапов на Карте */
+        .leaflet-popup-content-wrapper {
+            background: var(--panel-bg) !important;
+            color: var(--text-color) !important;
+            backdrop-filter: blur(15px);
+            border: 1px solid var(--card-border);
+            border-radius: 20px !important;
+        }
+        .leaflet-popup-tip { background: var(--panel-bg) !important; }
+
+        .popup-btn {
+            background: var(--accent-green);
+            color: black;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 8px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        
+        <nav class="sidebar-nav">
+            <div class="logo-box"><i class="fa-solid fa-cloud-sun-rain"></i></div>
+            
+            <ul class="nav-menu">
+                <li class="nav-item active" onclick="togglePanel('map-view', this)">
+                    <i class="fa-solid fa-compass"></i>
+                    <span class="tooltip" data-key="m-map">Карта города</span>
+                </li>
+                <li class="nav-item" onclick="togglePanel('profile-panel', this)">
+                    <i class="fa-solid fa-id-card"></i>
+                    <span class="tooltip" data-key="m-prof">Мой Эко-ID</span>
+                </li>
+                <li class="nav-item" onclick="togglePanel('challenges-panel', this)">
+                    <i class="fa-solid fa-trophy"></i>
+                    <span class="tooltip" data-key="m-goals">Челленджи</span>
+                </li>
+                <li class="nav-item" onclick="togglePanel('suggest-panel', this)">
+                    <i class="fa-solid fa-map-pin"></i>
+                    <span class="tooltip" data-key="m-suggest">Предложить зону</span>
+                </li>
+                <li class="nav-item" onclick="togglePanel('friends-panel', this)">
+                    <i class="fa-solid fa-user-group"></i>
+                    <span class="tooltip" data-key="m-friends">Сообщество</span>
+                </li>
+                <li class="nav-item" onclick="togglePanel('rules-panel', this)">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    <span class="tooltip" data-key="m-rules">Безопасность</span>
+                </li>
+                <li class="nav-item" onclick="togglePanel('ai-panel', this)">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    <span class="tooltip" data-key="m-ai">Умный ИИ</span>
+                </li>
+            </ul>
+
+            <div class="nav-item" style="background: rgba(57, 255, 20, 0.15); color: var(--accent-green);">
+                <i class="fa-solid fa-bolt"></i>
+                <span class="tooltip"><span id="top-token-counter">150</span> Eco-Жетонов</span>
+            </div>
+        </nav>
+
+        <div class="map-wrapper">
+            <div id="map"></div>
+
+            <div class="top-bar">
+                <select class="glass-ui" id="language-switcher" onchange="switchLanguage(this.value)">
+                    <option value="ru">🇷🇺 Русский</option>
+                    <option value="kk">🇰🇿 Қазақша</option>
+                    <option value="en">🇬🇧 English</option>
+                </select>
+
+                <button class="glass-ui" onclick="changeThemeStyle()">
+                    <i class="fa-solid fa-palette"></i> <span data-key="t-theme">Стиль</span>
+                </button>
+            </div>
+
+            <div class="side-panel" id="profile-panel">
+                <i class="fa-solid fa-circle-xmark panel-close" onclick="closeAllPanels()"></i>
+                <h2 class="panel-title" data-key="p-title">Эко-Паспорт жителя</h2>
+                <div class="profile-hero">
+                    <div class="avatar-wrap">
+                        <img src="https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150" id="avatar-element" class="avatar-img">
+                        <button class="avatar-edit" onclick="uploadAvatarLink()"><i class="fa-solid fa-pen"></i></button>
+                    </div>
+                    <div style="flex:1;">
+                        <input type="text" class="input-field" id="user-name-field" value="Нурсултан М." onchange="saveUserName(this.value)" style="margin-bottom:5px; font-weight:bold;">
+                        <span style="font-size:0.8rem; opacity:0.6;">Уровень: <b style="color:var(--accent-blue)">Эко-Урбанист</b></span>
+                    </div>
+                </div>
+                <div class="custom-scroll">
+                    <div class="card-item">
+                        <div style="font-size:0.85rem; opacity:0.7;" data-key="p-uid">Ваш Цифровой ID</div>
+                        <div style="font-size:1.2rem; font-weight:bold; color:var(--accent-blue)">#KZO-9941-2026</div>
+                    </div>
+                    <div class="card-item">
+                        <div style="font-size:0.85rem; opacity:0.7;" data-key="p-balance">Баланс кошелька</div>
+                        <div style="font-size:1.4rem; font-weight:bold; color:var(--accent-green)"><span id="wallet-balance">150</span> 🪙</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="side-panel" id="challenges-panel">
+                <i class="fa-solid fa-circle-xmark panel-close" onclick="closeAllPanels()"></i>
+                <h2 class="panel-title" data-key="c-title">Эко-Задания</h2>
+                <div class="custom-scroll" id="challenges-list-container">
+                    </div>
+            </div>
+
+            <div class="side-panel" id="suggest-panel">
+                <i class="fa-solid fa-circle-xmark panel-close" onclick="closeAllPanels()"></i>
+                <h2 class="panel-title" data-key="s-title">Улучшить Кызылорду</h2>
+                <p style="font-size:0.85rem; opacity:0.7; margin-bottom:15px;" data-key="s-descr">Заметили, что где-то не хватает парковки, или самокаты бросают посреди дороги? Предложите новую зону властям города.</p>
+                <div class="custom-scroll">
+                    <input type="text" id="suggest-coords" class="input-field" placeholder="Координаты (кликните на карту)" readonly>
+                    <input type="text" id="suggest-addr" class="input-field" placeholder="Примерный адрес или ориентир">
+                    <select id="suggest-type" class="input-field" style="color: white; background: #000;">
+                        <option value="green">Разрешить парковку (Зеленая)</option>
+                        <option value="red">Запретить парковку (Красная)</option>
+                    </select>
+                    <button class="submit-btn" onclick="sendParkingProposal()" data-key="s-send">Отправить на модерацию</button>
+                </div>
+            </div>
+
+            <div class="side-panel" id="friends-panel">
+                <i class="fa-solid fa-circle-xmark panel-close" onclick="closeAllPanels()"></i>
+                <h2 class="panel-title" data-key="f-title">Мой Сквад</h2>
+                <div style="display:flex; gap:10px; margin-bottom:15px;">
+                    <input type="text" id="new-friend-id" class="input-field" placeholder="ID друга..." style="margin-bottom:0;">
+                    <button class="glass-ui" onclick="connectFriend()"><i class="fa-solid fa-user-plus"></i></button>
+                </div>
+                <div class="custom-scroll" id="friends-list-wrapper">
+                    </div>
+            </div>
+
+            <div class="side-panel" id="rules-panel">
+                <i class="fa-solid fa-circle-xmark panel-close" onclick="closeAllPanels()"></i>
+                <h2 class="panel-title" data-key="r-title">Школа Вождения</h2>
+                <div class="custom-scroll" id="safety-rules-box">
+                    </div>
+            </div>
+
+            <div class="side-panel" id="ai-panel">
+                <i class="fa-solid fa-circle-xmark panel-close" onclick="closeAllPanels()"></i>
+                <h2 class="panel-title" data-key="a-title">Eco-AI Интеллект</h2>
+                <div class="chat-container">
+                    <div class="msg-list custom-scroll" id="ai-chat-history">
+                        <div class="bubble ai" data-key="a-greet">Привет! Я ИИ-система мониторинга парковок Кызылорды. Могу подсказать, где получить бонусы, или проверить твои эко-челленджи.</div>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <input type="text" id="ai-user-query" class="input-field" placeholder="Спросить ИИ..." style="margin-bottom:0;">
+                        <button class="glass-ui" onclick="processAiQuestion()"><i class="fa-solid fa-bolt"></i></button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // --- МУЛЬТИЯЗЫЧНАЯ СИСТЕМА ---
+        const dictionary = {
+            ru: {
+                "m-map": "Карта города", "m-prof": "Мой Эко-ID", "m-goals": "Челленджи", "m-suggest": "Предложить зону", "m-friends": "Сообщество", "m-rules": "Безопасность", "m-ai": "Умный ИИ",
+                "t-theme": "Стиль", "p-title": "Эко-Паспорт жителя", "p-uid": "Ваш Цифровой ID", "p-balance": "Баланс кошелька", "c-title": "Эко-Задания", "s-title": "Улучшить Кызылорду",
+                "s-descr": "Заметили, что где-то не хватает парковки, или самокаты бросают посреди дороги? Предложите новую зону властям города.",
+                "s-send": "Отправить на модерацию", "f-title": "Мой Сквад", "r-title": "Школа Вождения", "a-title": "Eco-AI Интеллект",
+                "a-greet": "Привет! Я ИИ-система мониторинга парковок Кызылорды. Могу подсказать, где получить бонусы, или проверить твои эко-челленджи.",
+                "rules": [
+                    "🛑 Скорость движения в парках города (например, Парк Президента) ограничена до 15 км/ч.",
+                    "🎒 Езда вдвоем на одном самокате строго запрещена ради вашей безопасности.",
+                    "⚡ Оставляя самокат, убедитесь, что он стоит на подножке и не преграждает пандусы для колясок.",
+                    "🚸 Особое внимание уделяйте пешеходным зонам по улице Султана Бейбарыса и Жибек Жолы."
+                ],
+                "challenges": [
+                    { name: "Парковочный Мастер", desc: "Припаркуйтесь по правилам 3 раза за день", reward: "+30 🪙", done: false },
+                    { name: "Разведка Жибек Жолы", desc: "Найдите и активируйте новую зеленую парковку", reward: "+50 🪙", done: true },
+                    { name: "Эко-Патриот", desc: "Сделайте успешную поездку без единого нарушения", reward: "+20 🪙", done: false }
+                ],
+                "popup-addr": "Ориентир", "popup-reward": "Награда за парковку", "popup-restrict": "Парковка запрещена!", "popup-claim": "Активировать бонус"
+            },
+            kk: {
+                "m-map": "Қала картасы", "m-prof": "Менің Эко-ID", "m-goals": "Тапсырмалар", "m-suggest": "Аймақ қосу", "m-friends": "Қауымдастық", "m-rules": "Қауіпсіздік", "m-ai": "Интеллект AI",
+                "t-theme": "Стиль", "p-title": "Тұрғынның Эко-Төлқұжаты", "p-uid": "Сіздің Сандық ID", "p-balance": "Әмиян теңгерімі", "c-title": "Эко-Тапсырмалар", "s-title": "Қызылорданы жақсарту",
+                "s-descr": "Тұрақ жетіспейтін жерді байқадыңыз ба? Қала билігіне жаңа тұрақ аймағын ұсыныңыз.",
+                "s-send": "Модерацияға жіберу", "f-title": "Менің Достарым", "r-title": "Жүргізу мектебі", "a-title": "Eco-AI Интеллекті",
+                "a-greet": "Сәлем! Мен Қызылорда тұрақтарын бақылаушы ИИ жүйесімін. Көмек керек пе?",
+                "rules": [
+                    "🛑 Саябақтардағы (мысалы, Президент саябағы) жылдамдық 15 км/сағ дейін шектелген.",
+                    "🎒 Бір самокатта екі адамның жүруіне қатаң тыйым салынады.",
+                    "⚡ Скутерді қалдырғанда, оның арбаларға арналған пандустарды бөгеп тұрмағанына көз жеткізіңіз.",
+                    "🚸 Сұлтан Бейбарыс және Жібек Жолы көшелерінде ерекше мұқият болыңыз."
+                ],
+                "challenges": [
+                    { name: "Тұрақ Шебері", desc: "Күніне 3 рет ережеге сай тұраққа қойыңыз", reward: "+30 🪙", done: false },
+                    { name: "Жібек Жолы барлауы", desc: "Жаңа жасыл тұрақты тауып белсендіріңіз", reward: "+50 🪙", done: true },
+                    { name: "Эко-Патриот", desc: "Ереже бұзбай сәтті сапар жасаңыз", reward: "+20 🪙", done: false }
+                ],
+                "popup-addr": "Мекен-жай", "popup-reward": "Тұрақ үшін сыйақы", "popup-restrict": "Тұраққа тыйым салынған!", "popup-claim": "Бонусты алу"
+            },
+            en: {
+                "m-map": "City Map", "m-prof": "My Eco-ID", "m-goals": "Challenges", "m-suggest": "Suggest Zone", "m-friends": "Squad", "m-rules": "Safety Rules", "m-ai": "Smart AI",
+                "t-theme": "Style", "p-title": "Citizen Eco-Passport", "p-uid": "Your Digital ID", "p-balance": "Wallet Balance", "c-title": "Eco-Missions", "s-title": "Improve Kyzylorda",
+                "s-descr": "Noticed a spot missing a parking zone? Suggest a new functional zone to city developers.",
+                "s-send": "Submit to moderation", "f-title": "My Squad", "r-title": "Riding School", "a-title": "Eco-AI Intelligence",
+                "a-greet": "Hello! I am the Kyzylorda parking AI system. I can guide you through rewards and city challenges.",
+                "rules": [
+                    "🛑 Speed inside city parks (e.g., President's Park) is limited to 15 km/h.",
+                    "🎒 Riding double on a single scooter is strictly prohibited for safety.",
+                    "⚡ When parking, ensure the kickstand is secure and ramp access is clear.",
+                    "🚸 Pay extra attention on Sultan Beybarys and Zhibek Zholy streets."
+                ],
+                "challenges": [
+                    { name: "Parking Pro", desc: "Park correctly 3 times today", reward: "+30 🪙", done: false },
+                    { name: "Zhibek Zholy Scout", desc: "Locate and use a new green parking pad", reward: "+50 🪙", done: true },
+                    { name: "Eco-Patriot", desc: "Complete a clean trip with zero safety violations", reward: "+20 🪙", done: false }
+                ],
+                "popup-addr": "Location", "popup-reward": "Parking reward", "popup-restrict": "Parking forbidden!", "popup-claim": "Claim Bonus"
+            }
+        };
+
+        let currentLocale = 'ru';
+        let globalWallet = 150;
+
+        // Инициализация продвинутой карты
+        const map = L.map('map', { zoomControl: false, minZoom: 12 }).setView([44.8415, 65.5032], 14);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        // Расширенный гео-датасет для Кызылорды
+        const parkingNodes = [
+            { id: 1, lat: 44.8471, lng: 65.5012, valid: true, ru: "Центральная площадь (Акимат)", kk: "Орталық алаң (Әкімдік)", en: "Central Square (Akimat)" },
+            { id: 2, lat: 44.8385, lng: 65.4942, valid: true, ru: "Парк Президента (Главная арка)", kk: "Президент саябағы (Бас арка)", en: "President's Park (Main Arch)" },
+            { id: 3, lat: 44.8432, lng: 65.5155, valid: true, ru: "Торговый Центр 'Aray City Mall'", kk: "'Aray City Mall' Сауда орталығы", en: "Aray City Mall Center" },
+            { id: 4, lat: 44.8510, lng: 65.4890, valid: true, ru: "Ж/Д Вокзал (Привокзальная площадь)", kk: "Темиржол вокзалы алаңы", en: "Railway Station Square" },
+            { id: 5, lat: 44.8320, lng: 65.5210, valid: true, ru: "Университет Коркыт Ата (Студ-городок)", kk: "Қорқыт Ата Университеті", en: "Korkyt Ata University Campus" },
+            { id: 6, lat: 44.8250, lng: 65.4920, valid: true, ru: "Новая Набережная Сырдарьи", kk: "Сырдария жаңа жағалауы", en: "Syr Darya New Riverwalk" },
+            
+            // Красные зоны риска
+            { id: 7, lat: 44.8445, lng: 65.5035, valid: false, ru: "Угол ул. Айтеке Би и Коркыт Ата (Узкий проход)", kk: "Әйтеке би - Қорқыт Ата қиылысы", en: "Aiteke Bi - Korkyt Ata Crossroad" },
+            { id: 8, lat: 44.8398, lng: 65.5098, valid: false, ru: "Автомобильный мост Муратбаева (Пешеходная часть)", kk: "Мұратбаев автокөлік көпірі", en: "Muratbayev Car Bridge (Walkway)" }
+        ];
+
+        let pinGroup = L.layerGroup().addTo(map);
+
+        function drawMapPivots() {
+            pinGroup.clearLayers();
+            parkingNodes.forEach(node => {
+                const nodeColor = node.valid ? '#39ff14' : '#ff1744';
+                const lightShadow = node.valid ? '0 0 10px #39ff14' : '0 0 10px #ff1744';
+                
+                const dot = L.circleMarker([node.lat, node.lng], {
+                    radius: 13,
+                    fillColor: nodeColor,
+                    color: '#ffffff',
+                    weight: 3,
+                    fillOpacity: 0.95
+                });
+
+                const txt = node[currentLocale];
+                const popHtml = `
+                    <div style="font-family:sans-serif; width:190px;">
+                        <span style="font-size:0.75rem; opacity:0.6; display:block; margin-bottom:2px;">${dictionary[currentLocale]['popup-addr']}</span>
+                        <b style="font-size:0.95rem; display:block; margin-bottom:8px;">${txt}</b>
+                        ${node.valid ? 
+                            `<span style="color:#00cc44; font-size:0.85rem; font-weight:bold;">${dictionary[currentLocale]['popup-reward']}: +15 🪙</span>
+                             <button class="popup-btn" onclick="claimSimulation(${node.id})">${dictionary[currentLocale]['popup-claim']}</button>` : 
+                            `<span style="color:#ff3333; font-size:0.85rem; font-weight:bold;"><i class="fa-solid fa-triangle-exclamation"></i> ${dictionary[currentLocale]['popup-restrict']}</span>`
+                        }
+                    </div>
+                `;
+                dot.bindPopup(popHtml);
+                pinGroup.addLayer(dot);
+            });
+        }
+
+        // Клик на карту для краудсорсинга координат
+        map.on('click', function(e) {
+            document.getElementById('suggest-coords').value = `${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+            // Открываем панель предложения, если пользователь кликнул
+            togglePanel('suggest-panel');
+        });
+
+        function claimSimulation(id) {
+            globalWallet += 15;
+            document.getElementById('wallet-balance').textContent = globalWallet;
+            document.getElementById('top-token-counter').textContent = globalWallet;
+            map.closePopup();
+            alert(currentLocale === 'ru' ? "Успешно! Робот зафиксировал правильную парковку. Начислено 15 Eco-жетонов." : "Сәтті! Тұрақ дұрыс қойылды. 15 жетон қосылды.");
+        }
+
+        // --- ИНТЕРФЕЙСНЫЕ ПЕРЕКЛЮЧЕНИЯ ---
+        function togglePanel(id, triggerElement) {
+            const element = document.getElementById(id);
+            const isOpened = element?.classList.contains('active');
+            
+            closeAllPanels();
+
+            if (id !== 'map-view' && !isOpened && element) {
+                element.classList.add('active');
+            }
+
+            document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+            if(triggerElement) triggerElement.classList.add('active');
+        }
+
+        function closeAllPanels() {
+            document.querySelectorAll('.side-panel').forEach(p => p.classList.remove('active'));
+        }
+
+        // --- ЛОКАЛИЗАЦИЯ ДИНАМИКИ ---
+        function switchLanguage(lang) {
+            currentLocale = lang;
+            
+            // Статичные ключи
+            document.querySelectorAll('[data-key]').forEach(el => {
+                const k = el.getAttribute('data-key');
+                if(dictionary[lang][k]) el.textContent = dictionary[lang][k];
+            });
+
+            // Правила безопасности
+            const rBox = document.getElementById('safety-rules-box');
+            rBox.innerHTML = '';
+            dictionary[lang]['rules'].forEach(rule => {
+                const d = document.createElement('div');
+                d.className = 'card-item';
+                d.style.borderLeft = '4px solid var(--accent-purple)';
+                d.textContent = rule;
+                rBox.appendChild(d);
+            });
+
+            // Задания / Челленджи
+            const cBox = document.getElementById('challenges-list-container');
+            cBox.innerHTML = '';
+            dictionary[lang]['challenges'].forEach(ch => {
+                const div = document.createElement('div');
+                div.className = 'card-item challenge-box';
+                div.innerHTML = `
+                    <div>
+                        <div style="font-weight:bold; font-size:1rem; color:${ch.done ? 'gray' : 'inherit'}">${ch.name} ${ch.done ? '✅' : ''}</div>
+                        <div style="font-size:0.8rem; opacity:0.6;">${ch.desc}</div>
+                    </div>
+                    <span class="challenge-reward">${ch.reward}</span>
+                `;
+                cBox.appendChild(div);
+            });
+
+            drawMapPivots();
+        }
+
+        // --- ДРУЗЬЯ (СКАД) ---
+        let friendsSquad = [
+            { name: "Тимур А.", tokens: 310, uid: "#KZO-1102", img: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100" },
+            { name: "Малика К.", tokens: 190, uid: "#KZO-5561", img: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100" }
+        ];
+
+        function syncSquadList() {
+            const wrapper = document.getElementById('friends-list-wrapper');
+            wrapper.innerHTML = '';
+            friendsSquad.forEach((f, idx) => {
+                const item = document.createElement('div');
+                item.className = 'card-item';
+                item.style.display = 'flex';
+                item.style.justifyContent = 'space-between';
+                item.style.alignItems = 'center';
+                item.innerHTML = `
+                    <div style="display:flex; gap:12px; align-items:center;">
+                        <img src="${f.img}" style="width:40px; height:40px; border-radius:10px; object-fit:cover;">
+                        <div>
+                            <div style="font-weight:bold; font-size:0.95rem;">${f.name}</div>
+                            <div style="font-size:0.75rem; opacity:0.6;">${f.uid} | 🪙 ${f.tokens}</div>
+                        </div>
+                    </div>
+                    <button class="popup-btn" style="width:auto; margin:0;" onclick="giftTokensToFriend(${idx})">Скинуть 10 🪙</button>
+                `;
+                wrapper.appendChild(item);
+            });
+        }
+
+        function connectFriend() {
+            const inp = document.getElementById('new-friend-id');
+            if(!inp.value) return;
+            friendsSquad.push({
+                name: "Житель " + inp.value,
+                tokens: 0,
+                uid: inp.value,
+                img: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100"
+            });
+            inp.value = '';
+            syncSquadList();
+        }
+
+        function giftTokensToFriend(index) {
+            if(globalWallet >= 10) {
+                globalWallet -= 10;
+                friendsSquad[index].tokens += 10;
+                document.getElementById('wallet-balance').textContent = globalWallet;
+                document.getElementById('top-token-counter').textContent = globalWallet;
+                syncSquadList();
+            } else {
+                alert("Не хватает жетонов в вашем кошельке!");
+            }
+        }
+
+        // --- УПРАВЛЕНИЕ ТЕМАМИ ОФОРМЛЕНИЯ ---
+        function changeThemeStyle() {
+            const bodyTheme = document.documentElement.getAttribute('data-theme');
+            document.documentElement.setAttribute('data-theme', bodyTheme === 'dark' ? 'light' : 'dark');
+        }
+
+        // --- КРАУДСОРСИНГ ПАРКОВОК ---
+        function sendParkingProposal() {
+            const coords = document.getElementById('suggest-coords').value;
+            const addr = document.getElementById('suggest-addr').value;
+            if(!coords || !addr) {
+                alert("Пожалуйста, кликните на карту и укажите ориентир здания!");
+                return;
+            }
+            alert("Спасибо! Ваша гео-точка отправлена в Цифровой Акимат Кызылорды на проверку модераторами.");
+            document.getElementById('suggest-coords').value = '';
+            document.getElementById('suggest-addr').value = '';
+            closeAllPanels();
+        }
+
+        // --- ЛОГИКА ЭКО-ИИ ---
+        function processAiQuestion() {
+            const input = document.getElementById('ai-user-query');
+            const history = document.getElementById('ai-chat-history');
+            if(!input.value) return;
+
+            const userDiv = document.createElement('div');
+            userDiv.className = 'bubble user';
+            userDiv.textContent = input.value;
+            history.appendChild(userDiv);
+
+            const text = input.value.toLowerCase();
+            input.value = '';
+
+            setTimeout(() => {
+                const aiDiv = document.createElement('div');
+                aiDiv.className = 'bubble ai';
+                
+                if(text.includes('парковк') || text.includes('зона')) {
+                    aiDiv.textContent = "В Кызылорде сейчас активно 6 крупных зеленых зон: возле Акимата, ТРЦ Арай, Набережной и Университета. Паркуйтесь там через наше веб-приложение.";
+                } else if(text.includes('челлендж') || text.includes('задани')) {
+                    aiDiv.textContent = "Ваш главный активный челлендж сегодня — 'Парковочный Мастер'. Выполните 3 чистые парковки и заберите 30 Eco-жетонов.";
+                } else if(text.includes('привет') || text.includes('салем')) {
+                    aiDiv.textContent = "Салем! Проверяю датчики микромобильности Кызылорды. Все системы работают штатно. Какой у вас вопрос?";
+                } else {
+                    aiDiv.textContent = "Принято! Информация обработана ИИ-кластером. Для чистоты улиц нашего города старайтесь не оставлять велосипеды на узких тротуарах ул. Айтеке Би.";
+                }
+
+                history.appendChild(aiDiv);
+                history.scrollTop = history.scrollHeight;
+            }, 700);
+
+            history.scrollTop = history.scrollHeight;
+        }
+
+        function saveUserName(val) { console.log("Имя сохранено: ", val); }
+        function uploadAvatarLink() {
+            const url = prompt("Вставьте URL картинки:");
+            if(url) document.getElementById('avatar-element').src = url;
+        }
+
+        window.onload = () => {
+            switchLanguage('ru');
+            syncSquadList();
+        };
+    </script>
+</body>
+</html>
